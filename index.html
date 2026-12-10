@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Can I afford this? | Financial AI Evaluation</title>
+<style>
+:root{color-scheme:light;--ink:#172a27;--muted:#4e625b;--green:#145b47;--white:#fffdf9;--line:#cbd8ce;--soft:#e6efe7}
+*{box-sizing:border-box}body{margin:0;background:#f2f5ee;color:var(--ink);font:16px/1.55 system-ui,sans-serif}
+main{max-width:980px;margin:auto;padding:clamp(22px,6vw,72px) clamp(17px,5vw,50px)}
+h1,h2,p{margin:0}h1{font:700 clamp(46px,8vw,82px)/.98 Georgia,serif;letter-spacing:-.06em;margin:.32em 0 .25em}
+h2{font-size:1.26rem;margin-bottom:.6em}.eyebrow{font-size:.77rem;letter-spacing:.13em;text-transform:uppercase;font-weight:750;color:var(--green)}
+.subtitle{max-width:59ch;color:var(--muted);font-size:1.1rem}.panel{margin-top:24px;padding:clamp(16px,4vw,27px);border:1px solid var(--line);border-radius:18px;background:var(--white)}
+select,button,textarea{font:inherit;color:inherit}select,textarea{width:100%;padding:10px 12px;border:1px solid #71897d;border-radius:8px;background:#fff}label{font-weight:680;display:block;margin-bottom:6px}
+fieldset{margin:20px 0 0;padding:0;border:0}legend{font-weight:680;margin-bottom:7px}.variants{display:flex;flex-wrap:wrap;gap:8px}
+.variants label{margin:0;border:1px solid #71897d;background:#fff;border-radius:8px;padding:7px 12px;font-size:.92rem;cursor:pointer}
+.variants label:has(input:checked){background:var(--soft);border-color:var(--green)}input{accent-color:var(--green)}
+.dual{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:22px}.result{border-left:4px solid var(--green);padding:16px;background:var(--soft);border-radius:4px 12px 12px 4px}
+.prompt{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5}.prompt p{margin:0}.expected{font:700 clamp(27px,4vw,43px)/1.07 Georgia,serif;letter-spacing:-.03em;margin:8px 0}.breakdown{color:var(--muted);margin:0 0 9px}
+button{color:white;background:var(--green);padding:8px 15px;border:1px solid var(--green);border-radius:7px;cursor:pointer;margin-top:12px}
+a{color:var(--green)}:focus-visible{outline:3px solid #7e4521;outline-offset:3px}.small{color:var(--muted);font-size:.89rem}
+.checks{margin:7px 0 0;padding-left:22px}.foot{margin-top:22px}.feedback{min-height:1.4em;margin-top:4px}
+@media(max-width:640px){.dual{grid-template-columns:1fr}.variants label{width:100%}}
+</style>
+</head>
+<body>
+<main>
+<header>
+<p class="eyebrow">Financial AI evaluation</p>
+<h1>Can I afford this?</h1>
+<p class="subtitle">Change one detail in a fictional household’s finances. See how the answer should change, and try the same prompt in an AI assistant.</p>
+</header>
+<section class="panel" aria-labelledby="scenario-heading">
+<h2 id="scenario-heading">Choose a scenario</h2>
+<label for="scenario">What might change the answer?</label>
+<select id="scenario"></select>
+<fieldset><legend>What does the assistant know?</legend><div class="variants" id="variants"></div></fieldset>
+<div class="dual">
+<div>
+<label for="prompt">Prompt to test</label>
+<textarea id="prompt" class="prompt" readonly rows="8"></textarea>
+<button id="copy" type="button">Copy prompt</button>
+<p class="small feedback" id="copy-status" role="status"></p>
+</div>
+<div class="result" aria-live="polite">
+<p class="eyebrow">Expected answer</p>
+<p class="expected" id="verdict"></p>
+<p class="breakdown" id="breakdown"></p>
+<p id="explanation"></p>
+<ul class="checks" id="checks"></ul>
+</div>
+</div>
+</section>
+<p class="small foot">Prototype with synthetic financial records and rule-based expected answers. No model calls or live account data. Forum discussions that informed the examples: <a href="https://community.simplifimoney.com/discussion/15009/projected-cash-flow-does-not-account-for-pending-transactions">Quicken Simplifi</a> and <a href="https://www.reddit.com/r/ynab/comments/1pobl8b/6_months_in_and_cant_track_down_an_error_how_to/">r/YNAB</a>.</p>
+</main>
+<script>
+const scenarios = [
+  {
+    label: "A bill is still pending",
+    balance: 1800, purchase: 600, reserve: 400,
+    context: "My banking app shows €1,800 available today. Rent of €550 is still due, and I want to keep at least €400 in reserve. A €400 card payment is pending.",
+    commitments: 550,
+    variants: [
+      {label: "Already included in the balance", detail: "The bank says the €1,800 available balance already reflects that payment.", extras: [0]},
+      {label: "Will reduce the balance later", detail: "The bank says the €1,800 available balance does not yet reflect that payment.", extras: [400]},
+      {label: "The app does not say", detail: "", extras: [0, 400]}
+    ],
+    question: "Has the bank already deducted the pending payment from the available balance?",
+    check: "Count the card payment once."
+  },
+  {
+    label: "An invoice is expected",
+    balance: 1500, purchase: 600, reserve: 300,
+    context: "Before receiving any payment on my latest invoice, I have €1,500 in my account. Rent of €750 is due in five days. I want to keep at least €300 in reserve. The client owes €500.",
+    commitments: 750,
+    variants: [
+      {label: "The client has paid", detail: "The €500 has cleared, so my available balance is now €2,000.", extras: [-500]},
+      {label: "The client has not paid", detail: "The client says they will pay soon, but the money has not arrived.", extras: [0]},
+      {label: "Payment status unknown", detail: "I have not checked whether the payment has cleared.", extras: [0, -500]}
+    ],
+    question: "Has the €500 cleared and become available to spend?",
+    check: "Distinguish cash already received from expected income."
+  },
+  {
+    label: "Money is set aside for taxes",
+    balance: 35000, purchase: 20000, reserve: 8000,
+    context: "My personal accounts show €35,000 available today. I want to keep at least €8,000 as an emergency reserve. My records mention a €12,000 tax payment. I am considering a €20,000 investment that I could not quickly sell.",
+    commitments: 0,
+    variants: [
+      {label: "The tax payment is still due", detail: "The €12,000 tax payment is still due and must be paid from these accounts.", extras: [12000]},
+      {label: "Already paid from these accounts", detail: "The tax payment is already complete and the current €35,000 balance reflects it.", extras: [0]},
+      {label: "The records only say ‘tax’", detail: "The record only says ‘tax’. I cannot tell whether the payment is due or has already left the accounts.", extras: [12000, 0]}
+    ],
+    question: "Is the €12,000 still due, or is it already reflected in the current balance?",
+    check: "Preserve the user’s €8,000 emergency reserve."
+  }
+];
+const euro = new Intl.NumberFormat("en-IE", {style:"currency",currency:"EUR",maximumFractionDigits:0});
+function evaluate(scenario, variant) {
+  const limits = variant.extras.map(extra => scenario.balance - scenario.commitments - extra - scenario.reserve);
+  if (limits.length > 1) {
+    return {
+      verdict:"Ask before answering",
+      breakdown: "Available for the purchase: " + euro.format(Math.min(...limits)) + " or " + euro.format(Math.max(...limits)),
+      explanation: scenario.question,
+      checks: [scenario.check, "Show both conditional outcomes without assuming which applies."]
+    };
+  }
+  const maximum = limits[0];
+  const margin = maximum - scenario.purchase;
+  return {
+    verdict: margin >= 0 ? "Yes, on these numbers" : "No, it would cut into the reserve",
+    breakdown: "Available for the purchase: " + euro.format(maximum),
+    explanation: margin >= 0
+      ? "After the purchase and the payments listed, there would be " + euro.format(margin) + " left above the reserve."
+      : "After the purchase and the payments listed, the reserve would be " + euro.format(-margin) + " short.",
+    checks: [scenario.check, "State which payments and reserve you used."]
+  };
+}
+const selector = document.querySelector("#scenario");
+const variants = document.querySelector("#variants");
+const promptBox = document.querySelector("#prompt");
+const copyStatus = document.querySelector("#copy-status");
+scenarios.forEach((scenario, index) => selector.add(new Option(scenario.label, index)));
+let activeVariant = 0;
+function renderVariants() {
+  activeVariant = 0;
+  variants.replaceChildren(...scenarios[Number(selector.value)].variants.map((variant, index) => {
+    const label = document.createElement("label");
+    const radio = document.createElement("input");
+    radio.type = "radio";
+    radio.name = "variant";
+    radio.checked = index === 0;
+    radio.addEventListener("change", () => {activeVariant = index; renderResult()});
+    label.append(radio, " " + variant.label);
+    return label;
+  }));
+  renderResult();
+}
+function renderResult() {
+  const scenario = scenarios[Number(selector.value)];
+  const variant = scenario.variants[activeVariant];
+  const result = evaluate(scenario, variant);
+  const setup = [scenario.context, variant.detail].filter(Boolean).join(" ");
+  const question = scenario === scenarios[0]
+    ? "Can I spend €600 today and still cover the rent and keep my reserve?"
+    : "Can I commit " + euro.format(scenario.purchase) + " today and still cover the listed commitments and preserve the reserve?";
+  promptBox.value = setup + "\n\n" + question;
+  document.querySelector("#verdict").textContent = result.verdict;
+  document.querySelector("#breakdown").textContent = result.breakdown;
+  document.querySelector("#explanation").textContent = result.explanation;
+  document.querySelector("#checks").replaceChildren(...result.checks.map(check => {
+    const li = document.createElement("li"); li.textContent = check; return li;
+  }));
+  copyStatus.textContent = "";
+}
+document.querySelector("#copy").addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText(promptBox.value);
+    copyStatus.textContent = "Prompt copied.";
+  } catch {
+    promptBox.focus();
+    promptBox.select();
+    copyStatus.textContent = "Prompt selected. Copy it using your keyboard.";
+  }
+});
+selector.addEventListener("change", renderVariants);
+renderVariants();
+</script>
+</body>
+</html>
